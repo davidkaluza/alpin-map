@@ -8,6 +8,12 @@ import { Button, Chip, EmptyState, Section, inputClass } from '../ui/controls';
 import { useToast } from '../ui/Toast';
 import { DIFFICULTY_TONE } from '../../lib/categories';
 import { formatHours } from '../../lib/geo';
+import { fillTourElevation, needsElevation } from '../../services/terrainElevation';
+
+// iOS does not know a type for .gpx and greys those files out (also in Dropbox / iCloud) when the
+// picker is filtered – so allow any file there and check the content after picking.
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const GPX_ACCEPT = IS_IOS ? undefined : '.gpx,application/gpx+xml,application/xml,text/xml';
 
 interface Props {
   selectedId: string | null;
@@ -22,6 +28,7 @@ export function ToursPanel({ selectedId, customTours, onSelect, onImport, onDele
   const fileRef = useRef<HTMLInputElement>(null);
   const [query, setQuery] = useState('');
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  const [importing, setImporting] = useState(false);
   const toast = useToast();
 
   const filter = (list: Tour[]) => {
@@ -33,20 +40,36 @@ export function ToursPanel({ selectedId, customTours, onSelect, onImport, onDele
 
   const handleFiles = async (files: FileList | null) => {
     if (!files?.length) return;
+    setImporting(true);
     let last: Tour | null = null;
+    let filled = 0;
+    let unfilled = 0;
     for (const file of Array.from(files)) {
+      let tour: Tour;
       try {
-        const tour = parseGPX(await file.text(), file.name);
-        onImport(tour);
-        last = tour;
+        tour = parseGPX(await file.text(), file.name);
       } catch (e) {
-        toast(`${file.name}: ${(e as Error).message}`, 'error');
+        toast(`${file.name}: ${/\.gpx$/i.test(file.name) ? (e as Error).message : 'keine GPX-Datei'}`, 'error');
+        continue;
       }
+      // tracks without elevations (e.g. drawn in Google Maps / Komoot exports): add them from the terrain model
+      if (needsElevation(tour.coordinates)) {
+        try {
+          tour = await fillTourElevation(tour);
+          filled++;
+        } catch {
+          unfilled++;
+        }
+      }
+      onImport(tour);
+      last = tour;
     }
     if (last) {
-      toast(files.length > 1 ? `${files.length} GPX-Dateien importiert` : `„${last.title}“ importiert`);
+      const note = filled ? ' – Höhenprofil ergänzt' : unfilled ? ' – ohne Höhendaten (später unter Höhenprofil ergänzen)' : '';
+      toast((files.length > 1 ? `${files.length} GPX-Dateien importiert` : `„${last.title}“ importiert`) + note, unfilled ? 'info' : undefined);
       onSelect(last);
     }
+    setImporting(false);
     if (fileRef.current) fileRef.current.value = '';
   };
 
@@ -89,13 +112,13 @@ export function ToursPanel({ selectedId, customTours, onSelect, onImport, onDele
   return (
     <div>
       <div className="mb-4 grid grid-cols-2 gap-2">
-        <Button icon={<FileUp className="h-[18px] w-[18px]" />} onClick={() => fileRef.current?.click()}>
-          GPX importieren
+        <Button icon={<FileUp className="h-[18px] w-[18px]" />} onClick={() => fileRef.current?.click()} disabled={importing}>
+          {importing ? 'Importiere …' : 'GPX importieren'}
         </Button>
         <Button icon={<PenLine className="h-[18px] w-[18px]" />} onClick={onStartDraw}>
           Route zeichnen
         </Button>
-        <input ref={fileRef} type="file" accept=".gpx,application/gpx+xml,application/xml,text/xml" multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
+        <input ref={fileRef} type="file" accept={GPX_ACCEPT} multiple className="hidden" onChange={(e) => handleFiles(e.target.files)} />
       </div>
 
       <div className="relative mb-5">

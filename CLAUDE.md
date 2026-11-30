@@ -11,6 +11,7 @@ bun run build      # tsc --noEmit + vite build → dist/ (incl. service worker)
 bun run preview    # serve dist/
 bun run lint       # type check only
 bun run icons      # regenerate PWA icons + iOS splash screens (sharp)
+bun run poi-db     # rebuild public/poi-db (peaks & huts from OSM via QLever; also monthly in CI)
 ```
 
 Set `BASE_PATH=/alpin-map/` when building for GitHub Pages (the deploy workflow does this).
@@ -34,6 +35,8 @@ API keys (Gemini, Mapbox) are entered by the user in the app (Mehr › API-Schl�
 | `src/hooks/useNavigation.ts` | Navigation engine (GPS + simulation, recording) – lives in App so it keeps running when menus close |
 | `src/hooks/useGeolocation.ts`, `useCompass.ts`, `useWakeLock.ts` | Device sensors |
 | `src/services/offlineStorage.ts` | IndexedDB tile cache + region downloads (subdomain-independent keys) |
+| `src/services/poiDbService.ts` | Bundled OSM peak/hut database (`public/poi-db`, z8 tiles, cached offline); Overpass only outside its coverage |
+| `src/services/terrainElevation.ts` | Fills missing track elevations from the Mapterhorn DEM (GPX import, drawn routes) |
 | `src/services/poiDetails.ts` | Dataset lookup → Gemini REST (google_search grounding) |
 | `src/services/gpx.ts` | GPX parse/generate, export via Web Share |
 | `src/lib/storage.ts` | Reactive localStorage store (`useStored`) – all persisted user data |

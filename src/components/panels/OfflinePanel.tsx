@@ -15,6 +15,7 @@ import {
 } from '../../services/offlineStorage';
 import { formatCoord } from '../../lib/geo';
 import { getSacTile, sacTilesForRegion } from '../../services/sacTrailsService';
+import { prefetchPoiDbRegion } from '../../services/poiDbService';
 
 interface Props {
   online: boolean;
@@ -86,6 +87,8 @@ export function OfflinePanel({ online, offlineMode, onOfflineModeChange, layers,
         signal: controller.signal,
         onProgress: (done, total, failed) => setProgress({ done, total, failed }),
       });
+      // peaks & huts from the bundled database (a few small files)
+      if (!controller.signal.aborted) await prefetchPoiDbRegion(center.lat, center.lng, radius).catch(() => undefined);
       // SAC trail data for the same area (one Overpass request per ~10 km tile)
       let sacFailed = 0;
       if (!controller.signal.aborted) {

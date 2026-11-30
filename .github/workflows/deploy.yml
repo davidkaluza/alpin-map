@@ -4,6 +4,10 @@ on:
   push:
     branches: [main]
   workflow_dispatch:
+  # pushes made by the POI database workflow (GITHUB_TOKEN) do not trigger "push"
+  workflow_run:
+    workflows: [Update POI database]
+    types: [completed]
 
 permissions:
   contents: read

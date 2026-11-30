@@ -79,6 +79,20 @@ export async function exportGPX(tour: Tour): Promise<void> {
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+/** Distance, ascent, time and difficulty derived from the track points. */
+export function trackSummary(coordinates: Coordinate[]): Pick<Tour, 'difficulty' | 'distanceKm' | 'ascentM' | 'descentM' | 'estimatedHours'> {
+  const stats = computeTrackStats(coordinates);
+  const difficulty: Tour['difficulty'] =
+    stats.ascentM > 1500 ? 'Alpin' : stats.ascentM > 800 || stats.distanceKm > 18 ? 'Schwer' : stats.ascentM > 400 || stats.distanceKm > 10 ? 'Mittel' : 'Einfach';
+  return {
+    difficulty,
+    distanceKm: stats.distanceKm,
+    ascentM: stats.ascentM,
+    descentM: stats.descentM,
+    estimatedHours: estimateHours(stats.distanceKm, stats.ascentM, stats.descentM),
+  };
+}
+
 export function parseGPX(xmlText: string, fileName?: string): Tour {
   const doc = new DOMParser().parseFromString(xmlText, 'application/xml');
   if (doc.querySelector('parsererror')) throw new Error('Ungültiges XML');
@@ -118,19 +132,11 @@ export function parseGPX(xmlText: string, fileName?: string): Tour {
   });
   if (coordinates.length < 2 && waypoints.length === 0) throw new Error('Keine Track- oder Wegpunkte gefunden');
 
-  const stats = computeTrackStats(coordinates);
-  const difficulty: Tour['difficulty'] =
-    stats.ascentM > 1500 ? 'Alpin' : stats.ascentM > 800 || stats.distanceKm > 18 ? 'Schwer' : stats.ascentM > 400 || stats.distanceKm > 10 ? 'Mittel' : 'Einfach';
-
   return {
     id: uid('gpx'),
     title,
     region: 'Importierte Route',
-    difficulty,
-    distanceKm: stats.distanceKm,
-    ascentM: stats.ascentM,
-    descentM: stats.descentM,
-    estimatedHours: estimateHours(stats.distanceKm, stats.ascentM, stats.descentM),
+    ...trackSummary(coordinates),
     description,
     coordinates,
     waypoints,

@@ -36,6 +36,8 @@ export interface Tour {
   isCustom?: boolean;
   isRecorded?: boolean;
   createdAt?: string;
+  /** Elevations were missing in the source and added from the terrain model */
+  elevationFromTerrain?: boolean;
 }
 
 export interface MapLayerConfig {

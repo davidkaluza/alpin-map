@@ -1,0 +1,39 @@
+name: Update POI database
+
+# Rebuilds public/poi-db (peaks & huts from OpenStreetMap) once a month and commits it when it changed.
+on:
+  schedule:
+    - cron: '17 3 1 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: poi-db
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+
+      - name: Build database from OpenStreetMap
+        run: bun scripts/build-poi-db.ts
+
+      - name: Commit if changed
+        run: |
+          git add public/poi-db
+          # only the build date changed → nothing to publish
+          if git diff --cached --quiet -- public/poi-db ':!public/poi-db/index.json'; then
+            echo "No data changes"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Update POI database from OpenStreetMap"
+          git push

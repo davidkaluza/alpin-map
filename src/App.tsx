@@ -16,7 +16,8 @@ import { useNavigation } from './hooks/useNavigation';
 import { useOnlineStatus } from './hooks/useOnlineStatus';
 import { useWakeLock } from './hooks/useWakeLock';
 import { useMediaQuery } from './hooks/useMediaQuery';
-import { getElevationForCoords, getElevationsForBatch } from './services/elevationService';
+import { getElevationForCoords } from './services/elevationService';
+import { fillTourElevation } from './services/terrainElevation';
 
 import { MapView, type MapViewHandle } from './components/MapView';
 import { TopBar } from './components/TopBar';
@@ -240,10 +241,9 @@ function AlpinMap() {
 
   const saveDraw = async () => {
     setSavingDraw(true);
-    const eles = await getElevationsForBatch(drawPoints);
-    const coords = drawPoints.map((p, i) => ({ ...p, ele: eles[i] ?? undefined }));
+    const coords = drawPoints.map((p) => ({ lat: p.lat, lng: p.lng }));
     const stats = computeTrackStats(coords);
-    const tour: Tour = {
+    let tour: Tour = {
       id: uid('draw'),
       title: `Eigene Route ${new Date().toLocaleDateString('de-DE')}`,
       region: 'Eigene Route',
@@ -258,6 +258,8 @@ function AlpinMap() {
       isCustom: true,
       createdAt: new Date().toLocaleDateString('de-DE'),
     };
+    // profile along the whole line from the terrain model, not just at the tapped points
+    tour = await fillTourElevation(tour, { offlineOnly: offlineMode || !online }).catch(() => tour);
     setCustomTours((prev) => [tour, ...prev]);
     setSelectedTourId(tour.id);
     setIsDrawMode(false);
@@ -529,6 +531,7 @@ function AlpinMap() {
         onHoverCoordinate={setHoverCoordinate}
         onSelectCoordinate={(c) => setHoverCoordinate(c)}
         progressIndex={navActive ? nav.currentIndex : null}
+        onUpdateTour={(u) => setCustomTours((prev) => prev.map((t) => (t.id === u.id ? u : t)))}
       />
       <POISheet
         poi={selectedPOI}

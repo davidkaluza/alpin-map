@@ -7,9 +7,13 @@ import { ALPINE_POIS } from '../data/alpinePOIs';
 import { HIKING_OVERLAY } from '../data/mapLayers';
 import { getTileFromCache, saveTileToCache } from '../services/offlineStorage';
 import { fetchOverpassPOIs } from '../services/overpassPoiService';
+import { getPoiDbPOIs } from '../services/poiDbService';
 import { SAC_GRADES, SAC_MIN_ZOOM, VISIBILITY_LABELS, getSacTile, sacTilesFor, type SacTrail } from '../services/sacTrailsService';
 import { CATEGORIES } from '../lib/categories';
 import { distance, escapeHtml } from '../lib/geo';
+
+/** Below this zoom only the app's own POIs are shown (a whole region of OSM peaks would be too many). */
+const POI_MIN_ZOOM = 9;
 
 const BLANK_TILE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
 
@@ -567,20 +571,26 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
 
     let timer: number | undefined;
     let controller: AbortController | null = null;
+    const dbTiles = new Set<string>(); // database tiles whose markers are already on the map
     const load = () => {
       window.clearTimeout(timer);
       timer = window.setTimeout(async () => {
-        if (!navigator.onLine) return;
+        if (map.getZoom() < POI_MIN_ZOOM) return;
         controller?.abort();
         controller = new AbortController();
+        const { signal } = controller;
         const b = map.getBounds();
         try {
-          const live = await fetchOverpassPOIs(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), map.getZoom(), controller.signal);
-          addAll(live);
+          // bundled OSM database first (works offline), live Overpass only outside its coverage
+          const db = await getPoiDbPOIs(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), { signal, offlineOnly: propsRef.current.offlineOnly, skip: dbTiles });
+          addAll(db.pois);
+          if (!db.covered && navigator.onLine && !propsRef.current.offlineOnly) {
+            addAll(await fetchOverpassPOIs(b.getSouth(), b.getWest(), b.getNorth(), b.getEast(), map.getZoom(), signal));
+          }
         } catch {
           /* aborted / offline */
         }
-      }, 700);
+      }, 500);
     };
     load();
     map.on('moveend', load);
