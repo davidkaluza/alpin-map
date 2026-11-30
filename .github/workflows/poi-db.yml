@@ -1,6 +1,7 @@
 name: Update POI database
 
 # Rebuilds public/poi-db (peaks & huts from OpenStreetMap) once a month and commits it when it changed.
+# Source: Geofabrik extracts filtered with osmium (QLever, used for local builds, blocks cloud runners).
 on:
   schedule:
     - cron: '17 3 1 * *'
@@ -16,14 +17,42 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
 
       - uses: oven-sh/setup-bun@v2
 
-      - name: Build database from OpenStreetMap
-        run: bun scripts/build-poi-db.ts
+      - name: Install osmium
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq osmium-tool
+
+      - name: Download and filter OpenStreetMap extracts
+        run: |
+          set -euo pipefail
+          mkdir -p osm
+          # together they cover public/poi-db's coverage box (Alps, German uplands, Apennines/Tuscany)
+          for region in \
+            europe/germany europe/austria europe/switzerland europe/italy europe/czech-republic europe/slovenia \
+            europe/france/alsace europe/france/lorraine europe/france/franche-comte \
+            europe/france/rhone-alpes europe/france/provence-alpes-cote-d-azur
+          do
+            name=$(basename "$region")
+            echo "::group::$name"
+            curl -fsSL --retry 5 --retry-delay 30 -o osm/in.osm.pbf "https://download.geofabrik.de/${region}-latest.osm.pbf"
+            ls -lh osm/in.osm.pbf
+            osmium tags-filter osm/in.osm.pbf \
+              n/natural=peak nwr/tourism=alpine_hut,wilderness_hut nwr/amenity=shelter \
+              -o osm/filtered.osm.pbf --overwrite
+            osmium export osm/filtered.osm.pbf -f geojsonseq -a type,id \
+              --format-option print_record_separator=false \
+              -o "osm/${name}.geojsonseq" --overwrite
+            rm osm/in.osm.pbf osm/filtered.osm.pbf
+            wc -l "osm/${name}.geojsonseq"
+            echo "::endgroup::"
+          done
+
+      - name: Build database
+        run: bun scripts/build-poi-db.ts --geojsonseq osm/*.geojsonseq
 
       - name: Commit if changed
         run: |

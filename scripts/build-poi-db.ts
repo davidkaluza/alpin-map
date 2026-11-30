@@ -2,6 +2,7 @@
  * Builds the bundled peak & hut database from OpenStreetMap (via the QLever SPARQL endpoint).
  *
  *   bun scripts/build-poi-db.ts            # full build → public/poi-db/
+ *   bun scripts/build-poi-db.ts --geojsonseq a.geojsonseq …   # from osmium exports (CI, see poi-db.yml)
  *   bun scripts/build-poi-db.ts --report   # only compare the app's own POIs with the existing database
  *
  * Output: one JSON file per z8 tile (~110 km) plus index.json listing the covered area.
@@ -14,7 +15,7 @@ import { join } from 'path';
 export const DB_ZOOM = 8;
 /** Covered area: Alps, German low mountain ranges, northern & central Apennines incl. Tuscany. */
 export const COVERAGE = { south: 42.0, west: 5.8, north: 55.1, east: 16.6 };
-const OUT = join(import.meta.dir, '..', 'public', 'poi-db');
+const OUT = process.env.POI_DB_OUT || join(import.meta.dir, '..', 'public', 'poi-db');
 const UA = 'alpin-map-poi-db/1.0 (+https://github.com/davidkaluza/alpin-map)';
 // QLever (University of Freiburg) – SPARQL over the whole OSM planet, much faster and more reliable
 // for bulk extracts than the public Overpass servers.
@@ -103,6 +104,45 @@ function toRow(t: Record<string, string>, kind: 0 | 1 | 2): Row | null {
   return row;
 }
 
+/**
+ * Reads `osmium export -f geojsonseq -a type,id` output: one GeoJSON feature per line with OSM tags
+ * as properties. Yields the same records as the QLever query (peaks need a name; shelters a type).
+ */
+function* readGeojsonSeq(file: string): Generator<[Record<string, string>, 0 | 1 | 2]> {
+  for (const line of readFileSync(file, 'utf8').split(String.fromCharCode(10))) {
+    const json = line.replace(/^\x1e/, '').trim(); // optional record separator
+    if (!json) continue;
+    const f = JSON.parse(json) as { geometry: { type: string; coordinates: unknown }; properties: Record<string, string | number> };
+    const p = f.properties;
+    let kind: 0 | 1 | 2;
+    if (p.natural === 'peak' && p.name) kind = 0;
+    else if (p.tourism === 'alpine_hut') kind = 1;
+    else if (p.tourism === 'wilderness_hut' || (p.amenity === 'shelter' && /^(basic_hut|lean_to)$/.test(String(p.shelter_type)))) kind = 2;
+    else continue;
+    const c = centroid(f.geometry);
+    if (!c) continue;
+    const [lng, lat] = c;
+    if (lat < COVERAGE.south || lat > COVERAGE.north || lng < COVERAGE.west || lng > COVERAGE.east) continue;
+    const t: Record<string, string> = {};
+    for (const [k, v] of Object.entries(p)) if (!k.startsWith('@')) t[k.replace(/:/g, '_')] = String(v);
+    t.osm = `https://www.openstreetmap.org/${p['@type']}/${p['@id']}`;
+    t.wkt = `POINT(${lng} ${lat})`;
+    yield [t, kind];
+  }
+}
+
+/** Mean of the outer ring / line vertices – good enough for hut buildings. */
+function centroid(g: { type: string; coordinates: unknown }): [number, number] | null {
+  let pts: number[][];
+  if (g.type === 'Point') return g.coordinates as [number, number];
+  if (g.type === 'LineString') pts = g.coordinates as number[][];
+  else if (g.type === 'Polygon') pts = (g.coordinates as number[][][])[0];
+  else if (g.type === 'MultiPolygon') pts = (g.coordinates as number[][][][])[0][0];
+  else return null;
+  if (!pts?.length) return null;
+  return [pts.reduce((s, q) => s + q[0], 0) / pts.length, pts.reduce((s, q) => s + q[1], 0) / pts.length];
+}
+
 const lng2tile = (lng: number, z: number) => Math.floor(((lng + 180) / 360) * 2 ** z);
 const lat2tile = (lat: number, z: number) => {
   const r = (lat * Math.PI) / 180;
@@ -118,12 +158,26 @@ async function build() {
       if (r && !all.has(r[0])) all.set(r[0], r);
     }
   };
-  console.log('Gipfel …');
-  add(await sparql(PEAK_QUERY), () => 0);
-  console.log(`  ${all.size}`);
-  console.log('Hütten & Unterstände …');
-  add(await sparql(HUT_QUERY), (t) => (t.kind === 'alpine_hut' ? 1 : 2));
-  console.log(`  gesamt ${all.size}`);
+  const files = process.argv.slice(process.argv.indexOf('--geojsonseq') + 1);
+  if (process.argv.includes('--geojsonseq')) {
+    // osmium export output of Geofabrik extracts (CI: QLever blocks cloud runners)
+    for (const f of files) {
+      const before = all.size;
+      for (const [t, kind] of readGeojsonSeq(f)) {
+        const r = toRow(t, kind);
+        if (r && !all.has(r[0])) all.set(r[0], r);
+      }
+      console.log(`${f}: +${all.size - before}`);
+    }
+  } else {
+    console.log('Gipfel …');
+    add(await sparql(PEAK_QUERY), () => 0);
+    console.log(`  ${all.size}`);
+    console.log('Hütten & Unterstände …');
+    add(await sparql(HUT_QUERY), (t) => (t.kind === 'alpine_hut' ? 1 : 2));
+    console.log(`  gesamt ${all.size}`);
+  }
+  if (all.size < Number(process.env.POI_DB_MIN ?? 50_000)) throw new Error(`Nur ${all.size} POIs – Quelle unvollständig, Datenbank bleibt unverändert`);
 
   const tiles = new Map<string, Row[]>();
   for (const r of all.values()) {
@@ -134,7 +188,7 @@ async function build() {
   let bytes = 0;
   for (const [k, rows] of tiles) {
     // highest first, so the app can cap marker counts by importance
-    rows.sort((a, b) => a[5] - b[5] || b[4] - a[4]);
+    rows.sort((a, b) => a[5] - b[5] || b[4] - a[4] || (a[0] < b[0] ? -1 : 1)); // id as tie-break: stable diffs
     const [x, y] = k.split('/');
     mkdirSync(join(OUT, String(DB_ZOOM), x), { recursive: true });
     const json = JSON.stringify(rows);
