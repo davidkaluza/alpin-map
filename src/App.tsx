@@ -84,7 +84,8 @@ function AlpinMap() {
   const [baseLayerId, setBaseLayerId] = useStored('baseLayer', DEFAULT_LAYER_ID);
   const [hikingOverlay, setHikingOverlay] = useStored('hikingOverlay', true);
   const [sacTrails, setSacTrails] = useStored('sacTrails', true);
-  const [showPOIs, setShowPOIs] = useStored('showPOIs', true);
+  const [showPeaks, setShowPeaks] = useStored('showPeaks', true);
+  const [showHuts, setShowHuts] = useStored('showHuts', true);
   const [offlineMode, setOfflineMode] = useStored('offlineMode', false);
   const [locationEnabled, setLocationEnabled] = useStored('locationEnabled', false);
   const initialView = useMemo(() => readStored('lastView', DEFAULT_VIEW), []);
@@ -383,7 +384,8 @@ function AlpinMap() {
         showSacTrails={sacTrails}
         offlineOnly={offlineMode || !online}
         sharpTiles={settings.sharpTiles}
-        showPOIs={showPOIs}
+        showPeaks={showPeaks}
+        showHuts={showHuts}
         userPosition={showUser ? userPosition : null}
         userAccuracy={nav.mode === 'simulation' ? null : fix?.accuracy ?? null}
         heading={heading}
@@ -515,8 +517,10 @@ function AlpinMap() {
         onHikingOverlay={setHikingOverlay}
         sacTrails={sacTrails}
         onSacTrails={setSacTrails}
-        showPOIs={showPOIs}
-        onShowPOIs={setShowPOIs}
+        showPeaks={showPeaks}
+        onShowPeaks={setShowPeaks}
+        showHuts={showHuts}
+        onShowHuts={setShowHuts}
         hasMapboxToken={!!settings.mapboxToken}
         onOpenSettings={() => {
           setSheet(null);

@@ -17,7 +17,7 @@ concurrency:
 jobs:
   build:
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
 
@@ -34,14 +34,17 @@ jobs:
           for region in \
             europe/germany europe/austria europe/switzerland europe/italy europe/czech-republic europe/slovenia \
             europe/france/alsace europe/france/lorraine europe/france/franche-comte \
-            europe/france/rhone-alpes europe/france/provence-alpes-cote-d-azur
+            europe/france/rhone-alpes europe/france/provence-alpes-cote-d-azur europe/france/corse europe/monaco \
+            europe/netherlands europe/belgium europe/luxembourg europe/denmark \
+            europe/poland/dolnoslaskie europe/poland/lubuskie europe/poland/wielkopolskie europe/poland/zachodniopomorskie \
+            europe/hungary europe/croatia europe/bosnia-herzegovina
           do
             name=$(basename "$region")
             echo "::group::$name"
             curl -fsSL --retry 5 --retry-delay 30 -o osm/in.osm.pbf "https://download.geofabrik.de/${region}-latest.osm.pbf"
             ls -lh osm/in.osm.pbf
             osmium tags-filter osm/in.osm.pbf \
-              n/natural=peak nwr/tourism=alpine_hut,wilderness_hut nwr/amenity=shelter \
+              n/natural=peak nwr/tourism=alpine_hut,wilderness_hut,chalet,guest_house,hostel,hotel nwr/amenity=shelter,restaurant \
               -o osm/filtered.osm.pbf --overwrite
             osmium export osm/filtered.osm.pbf -f geojsonseq -a type,id \
               --format-option print_record_separator=false \

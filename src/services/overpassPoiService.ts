@@ -33,7 +33,9 @@ export async function fetchOverpassPOIs(
 
   const bbox = `${south.toFixed(4)},${west.toFixed(4)},${north.toFixed(4)},${east.toFixed(4)}`;
   const peakFilter = zoom < 12 ? '["name"]' : '';
-  const query = `[out:json][timeout:15];(node["natural"="peak"]${peakFilter}(${bbox});nwr["tourism"~"^(alpine_hut|wilderness_hut)$"](${bbox});nwr["amenity"="shelter"]["shelter_type"~"basic_hut|lean_to"](${bbox}););out center 250;`;
+  // same rules as scripts/build-poi-db.ts classify(): rifugi are often mapped as restaurant / guest house
+  const hutName = '"name"~"^(rifugio|refuge|refugio|capanna|cabane|bivacco|bivouac|baita|chata|koča|koca|planinski dom|planinska koča)|hütte",i';
+  const query = `[out:json][timeout:15];(node["natural"="peak"]${peakFilter}(${bbox});nwr["tourism"~"^(alpine_hut|wilderness_hut)$"](${bbox});nwr["amenity"="shelter"]["shelter_type"~"^(basic_hut|lean_to|rock_shelter)$"](${bbox});nwr["amenity"="shelter"][!"shelter_type"]["name"~"hütte|rifugio|bivacco|biwak|refuge|cabane|capanna|ricovero|koča|chata|schutz|unterstand",i](${bbox});nwr["amenity"="restaurant"][${hutName}](${bbox});nwr["tourism"~"^(chalet|guest_house|hostel|hotel)$"][${hutName}](${bbox}););out center 250;`;
 
   let elements: OverpassElement[] | null = null;
   for (const endpoint of ENDPOINTS) {
@@ -64,7 +66,7 @@ export async function fetchOverpassPOIs(
     const tags = el.tags ?? {};
     const isPeak = tags.natural === 'peak';
     if (!tags.name && (isPeak || zoom < 13)) continue;
-    const isShelter = tags.tourism === 'wilderness_hut' || tags.amenity === 'shelter';
+    const isShelter = tags.tourism === 'wilderness_hut' || (tags.amenity === 'shelter' && tags.tourism !== 'alpine_hut');
     const ele = tags.ele ? Math.round(parseFloat(tags.ele.replace(',', '.'))) || 0 : 0;
     const name = tags.name || (isShelter ? 'Unterstand' : 'Schutzhütte');
     pois.push({

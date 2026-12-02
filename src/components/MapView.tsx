@@ -155,7 +155,8 @@ export interface MapViewProps {
   showSacTrails: boolean;
   offlineOnly: boolean;
   sharpTiles: boolean;
-  showPOIs: boolean;
+  showPeaks: boolean;
+  showHuts: boolean;
   userPosition: Coordinate | null;
   userAccuracy: number | null;
   heading: number | null;
@@ -540,7 +541,9 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
     if (!map) return;
     const l = layers.current;
     l.pois.clearLayers();
-    if (!props.showPOIs) return;
+    const { showPeaks, showHuts } = props;
+    if (!showPeaks && !showHuts) return;
+    const wanted = (poi: AlpinePOI) => (poi.type === 'peak' ? showPeaks : showHuts);
 
     // skip duplicates (bundled + OSM) within 250 m, using a ~500 m grid instead of comparing all markers
     const grid = new Map<string, AlpinePOI[]>();
@@ -553,7 +556,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       return false;
     };
     const build = (poi: AlpinePOI) => {
-      if (isDuplicate(poi)) return null;
+      if (!wanted(poi) || isDuplicate(poi)) return null;
       const k = cell(poi.lat, poi.lng);
       grid.set(k, [...(grid.get(k) ?? []), poi]);
       return L.marker([poi.lat, poi.lng], { icon: poiIcon(poi), zIndexOffset: 200, title: poi.name, poiType: poi.type } as L.MarkerOptions)
@@ -599,7 +602,7 @@ export const MapView = forwardRef<MapViewHandle, MapViewProps>(function MapView(
       controller?.abort();
       map.off('moveend', load);
     };
-  }, [props.showPOIs]);
+  }, [props.showPeaks, props.showHuts]);
 
   return <div ref={containerRef} className="absolute inset-0 z-0" aria-label="Karte" />;
 });

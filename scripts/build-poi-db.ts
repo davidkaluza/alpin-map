@@ -34,6 +34,28 @@ const IN_COVERAGE = (v: string) =>
   `FILTER (geof:latitude(${v}) >= ${C.south} && geof:latitude(${v}) <= ${C.north} && geof:longitude(${v}) >= ${C.west} && geof:longitude(${v}) <= ${C.east})`;
 const opt = (...keys: string[]) => keys.map((k) => `OPTIONAL { ?osm osmkey:${k} ?${k.replace(/:/g, '_')} }`).join('\n  ');
 
+/** Names that mark a mountain hut even when it is mapped as restaurant, guest house or untyped shelter. */
+const HUT_NAME_SPARQL = '^(rifugio|refuge|refugio|capanna|cabane|bivacco|bivouac|baita|chata|koča|koca|planinski dom|planinska koča)|hütte';
+const HUT_NAME = new RegExp(HUT_NAME_SPARQL, 'i');
+const SHELTER_NAME = /hütte|rifugio|bivacco|biwak|refuge|cabane|capanna|ricovero|koča|chata|schutz|unterstand/i;
+
+/** OSM tags (':' as '_') → 0 peak · 1 hut · 2 shelter, or null when the object is not wanted. */
+export function classify(t: Record<string, string | undefined>): 0 | 1 | 2 | null {
+  const name = t.name ?? '';
+  if (t.natural === 'peak') return name ? 0 : null;
+  if (t.tourism === 'alpine_hut') return 1;
+  if (t.tourism === 'wilderness_hut') return 2;
+  if (t.amenity === 'shelter') {
+    const st = t.shelter_type;
+    if (st === 'basic_hut' || st === 'lean_to' || st === 'rock_shelter') return 2;
+    // untyped / weather shelters only when the name says hut or bivouac (skips bus stops, picnic roofs …)
+    return (!st || st === 'weather_shelter') && SHELTER_NAME.test(name) ? 2 : null;
+  }
+  const lodging = t.tourism === 'chalet' || t.tourism === 'guest_house' || t.tourism === 'hostel' || t.tourism === 'hotel';
+  if ((t.amenity === 'restaurant' || lodging) && HUT_NAME.test(name)) return 1;
+  return null;
+}
+
 const PEAK_QUERY = `${PREFIXES}
 SELECT ?osm ?name ?ele ?summit_cross ?wkt WHERE {
   ?osm osmkey:natural "peak" ; osmkey:name ?name ; geo:hasGeometry/geo:asWKT ?wkt .
@@ -41,13 +63,16 @@ SELECT ?osm ?name ?ele ?summit_cross ?wkt WHERE {
   ${IN_COVERAGE('?wkt')}
 }`;
 
+// broad candidate set – classify() decides what counts as a hut (also rifugi mapped as restaurant/guest house)
 const HUT_QUERY = `${PREFIXES}
-SELECT ?osm ?name ?kind ?ele ?website ?contact_website ?beds ?capacity ?operator ?opening_hours ?drinking_water ?fireplace ?wkt WHERE {
-  { ?osm osmkey:tourism ?kind FILTER (?kind = "alpine_hut" || ?kind = "wilderness_hut") }
-  UNION { ?osm osmkey:amenity "shelter" ; osmkey:shelter_type ?kind FILTER (?kind = "basic_hut" || ?kind = "lean_to") }
+SELECT ?osm ?name ?tourism ?amenity ?shelter_type ?ele ?website ?contact_website ?beds ?capacity ?operator ?opening_hours ?drinking_water ?fireplace ?wkt WHERE {
+  { ?osm osmkey:tourism ?tourism FILTER (?tourism = "alpine_hut" || ?tourism = "wilderness_hut") }
+  UNION { ?osm osmkey:amenity "shelter" BIND ("shelter" AS ?amenity) }
+  UNION { ?osm osmkey:amenity "restaurant" ; osmkey:name ?n1 BIND ("restaurant" AS ?amenity) FILTER (REGEX(?n1, "${HUT_NAME_SPARQL}", "i")) }
+  UNION { ?osm osmkey:tourism ?tourism ; osmkey:name ?n2 FILTER ((?tourism = "chalet" || ?tourism = "guest_house" || ?tourism = "hostel" || ?tourism = "hotel") && REGEX(?n2, "${HUT_NAME_SPARQL}", "i")) }
   ?osm geo:hasGeometry/geo:asWKT ?geom .
   BIND (geof:centroid(?geom) AS ?wkt)
-  ${opt('name', 'ele', 'website', 'contact:website', 'beds', 'capacity', 'operator', 'opening_hours', 'drinking_water', 'fireplace')}
+  ${opt('name', 'shelter_type', 'ele', 'website', 'contact:website', 'beds', 'capacity', 'operator', 'opening_hours', 'drinking_water', 'fireplace')}
   ${IN_COVERAGE('?wkt')}
 }`;
 
@@ -114,11 +139,8 @@ function* readGeojsonSeq(file: string): Generator<[Record<string, string>, 0 | 1
     if (!json) continue;
     const f = JSON.parse(json) as { geometry: { type: string; coordinates: unknown }; properties: Record<string, string | number> };
     const p = f.properties;
-    let kind: 0 | 1 | 2;
-    if (p.natural === 'peak' && p.name) kind = 0;
-    else if (p.tourism === 'alpine_hut') kind = 1;
-    else if (p.tourism === 'wilderness_hut' || (p.amenity === 'shelter' && /^(basic_hut|lean_to)$/.test(String(p.shelter_type)))) kind = 2;
-    else continue;
+    const kind = classify(p as Record<string, string>);
+    if (kind === null) continue;
     const c = centroid(f.geometry);
     if (!c) continue;
     const [lng, lat] = c;
@@ -174,7 +196,7 @@ async function build() {
     add(await sparql(PEAK_QUERY), () => 0);
     console.log(`  ${all.size}`);
     console.log('Hütten & Unterstände …');
-    add(await sparql(HUT_QUERY), (t) => (t.kind === 'alpine_hut' ? 1 : 2));
+    add((await sparql(HUT_QUERY)).filter((t) => classify(t) !== null), (t) => classify(t)!);
     console.log(`  gesamt ${all.size}`);
   }
   if (all.size < Number(process.env.POI_DB_MIN ?? 50_000)) throw new Error(`Nur ${all.size} POIs – Quelle unvollständig, Datenbank bleibt unverändert`);

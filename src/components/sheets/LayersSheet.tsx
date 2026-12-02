@@ -1,5 +1,5 @@
 import { motion } from 'motion/react';
-import { Check, Footprints, Layers, Mountain, KeyRound, TrendingUp } from 'lucide-react';
+import { Check, Footprints, Home, Layers, Mountain, KeyRound, TrendingUp } from 'lucide-react';
 import { SAC_GRADES, type SacGrade } from '../../services/sacTrailsService';
 import type { MapLayerConfig } from '../../types';
 import { Sheet } from '../ui/Sheet';
@@ -16,13 +16,15 @@ interface Props {
   onHikingOverlay: (v: boolean) => void;
   sacTrails: boolean;
   onSacTrails: (v: boolean) => void;
-  showPOIs: boolean;
-  onShowPOIs: (v: boolean) => void;
+  showPeaks: boolean;
+  onShowPeaks: (v: boolean) => void;
+  showHuts: boolean;
+  onShowHuts: (v: boolean) => void;
   hasMapboxToken: boolean;
   onOpenSettings: () => void;
 }
 
-export function LayersSheet({ open, onClose, layers, activeId, onSelect, hikingOverlay, onHikingOverlay, sacTrails, onSacTrails, showPOIs, onShowPOIs, hasMapboxToken, onOpenSettings }: Props) {
+export function LayersSheet({ open, onClose, layers, activeId, onSelect, hikingOverlay, onHikingOverlay, sacTrails, onSacTrails, showPeaks, onShowPeaks, showHuts, onShowHuts, hasMapboxToken, onOpenSettings }: Props) {
   return (
     <Sheet open={open} onClose={onClose} title="Kartenebenen" subtitle="Stil und Overlays wählen" icon={<Layers className="h-5 w-5" />} tone="sky">
       <div className="mb-5 grid grid-cols-2 gap-2.5 sm:grid-cols-3">
@@ -87,7 +89,8 @@ export function LayersSheet({ open, onClose, layers, activeId, onSelect, hikingO
             })}
           </div>
         )}
-        <Row icon={<Mountain className="h-[18px] w-[18px]" />} iconBg="bg-amber-500/15 text-amber-300" title="Gipfel & Hütten" subtitle="Inkl. Live-Daten aus OpenStreetMap" right={<Toggle checked={showPOIs} onChange={onShowPOIs} label="Gipfel und Hütten" />} />
+        <Row icon={<Mountain className="h-[18px] w-[18px]" />} iconBg="bg-amber-500/15 text-amber-300" title="Gipfel" subtitle="Aus OpenStreetMap · ab Zoom 9" right={<Toggle checked={showPeaks} onChange={onShowPeaks} label="Gipfel" />} />
+        <Row icon={<Home className="h-[18px] w-[18px]" />} iconBg="bg-emerald-500/15 text-emerald-300" title="Hütten & Biwaks" subtitle="Rifugi, Schutzhütten, Unterstände" right={<Toggle checked={showHuts} onChange={onShowHuts} label="Hütten und Biwaks" />} />
       </Section>
 
       {!hasMapboxToken && (
